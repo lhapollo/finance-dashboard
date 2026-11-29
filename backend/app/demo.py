@@ -101,10 +101,9 @@ def seed(session: Session, day: date, rng: random.Random) -> None:
             raw_description=raw,
             amount_cents=cents,
             category=category,
-            category_source="rule",
             fingerprint=f"demo-{len(rows)}",
             source="csv",
-            **fields,
+            **{"category_source": "rule", **fields},
         )
         rows.append(t)
         if account.type == "credit":
@@ -121,7 +120,15 @@ def seed(session: Session, day: date, rng: random.Random) -> None:
         if (d - pay_anchor).days % 14 == 0 and d >= pay_anchor:
             add(chequing, d, PAY_CENTS, EMPLOYER, "income")
         if d.day == 1:
-            add(chequing, d, -135_000, "INTERAC e-Transfer To: Riverside Properties", "home")
+            # Rules call any e-transfer "e-transfers"; rent is set by hand, like a person would.
+            add(
+                chequing,
+                d,
+                -135_000,
+                "INTERAC e-Transfer To: Riverside Properties",
+                "home",
+                category_source="manual",
+            )
         if d.day == 2:
             add(
                 chequing,
@@ -201,7 +208,7 @@ def seed(session: Session, day: date, rng: random.Random) -> None:
         day - timedelta(days=9),
         8_640,
         "EFT Deposit from Expensify Inc",
-        "e-transfers",
+        "uncategorized",  # what the rules give it; as a payback it counts as dining anyway
         reimburses=work,
     )
     returned = add(

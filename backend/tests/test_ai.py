@@ -332,3 +332,161 @@ def test_gemini_timeouts_are_explained():
     )
     with pytest.raises(AITimeout, match="took too long"):
         gemini.reply("", [Message(role="user", text="hi")], [])
+
+
+# --- the Ollama adapter ---
+
+
+def _ollama(server, model="qwen3.5:9b", url="http://host.docker.internal:11434", think="false"):
+    from app.ai.providers import OllamaProvider
+
+    ollama = OllamaProvider(url, model, 16384, think)
+    ollama._http = httpx.Client(base_url=url, transport=httpx.MockTransport(server))
+    return ollama
+
+
+def test_ollama_request_and_reply_shapes():
+    seen = {}
+
+    def server(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"function": {"name": "get_budget", "arguments": {}}},
+                        # Some models send arguments as a JSON string.
+                        {
+                            "function": {
+                                "name": "get_spending",
+                                "arguments": '{"category": "dining"}',
+                            }
+                        },
+                    ],
+                },
+                "done": True,
+            },
+        )
+
+    ollama = _ollama(server)
+    tools = [
+        ToolSpec("get_budget", "The budget", {"type": "object", "properties": {}, "required": []})
+    ]
+    reply = ollama.reply("be brief", [Message(role="user", text="budget?")], tools)
+
+    assert seen["path"] == "/api/chat"
+    body = seen["body"]
+    assert (body["model"], body["stream"], body["think"]) == ("qwen3.5:9b", False, False)
+    assert body["options"] == {"temperature": 0, "num_ctx": 16384}
+    assert body["messages"] == [
+        {"role": "system", "content": "be brief"},
+        {"role": "user", "content": "budget?"},
+    ]
+    assert body["tools"][0] == {
+        "type": "function",
+        "function": {
+            "name": "get_budget",
+            "description": "The budget",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    }
+    assert reply.text is None
+    assert reply.tool_calls == [
+        ToolCall("get_budget", {}),
+        ToolCall("get_spending", {"category": "dining"}),
+    ]
+
+    # The model's calls go back as an assistant message, then one tool message per result.
+    ollama.reply(
+        "be brief",
+        [
+            Message(role="user", text="budget?"),
+            reply,
+            Message(
+                role="tool",
+                tool_results=[
+                    (reply.tool_calls[0], {"unassigned": "$1.00"}),
+                    (reply.tool_calls[1], {"spent": "$5.00"}),
+                ],
+            ),
+        ],
+        tools,
+    )
+    assert seen["body"]["messages"][2:] == [
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"function": {"name": "get_budget", "arguments": {}}},
+                {"function": {"name": "get_spending", "arguments": {"category": "dining"}}},
+            ],
+        },
+        {"role": "tool", "tool_name": "get_budget", "content": '{"unassigned": "$1.00"}'},
+        {"role": "tool", "tool_name": "get_spending", "content": '{"spent": "$5.00"}'},
+    ]
+
+
+def test_ollama_think_left_to_the_model_when_unset():
+    seen = {}
+
+    def server(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "Hi"}})
+
+    reply = _ollama(server, think="").reply("", [Message(role="user", text="hi")], [])
+    assert "think" not in seen["body"]
+    assert reply.text == "Hi"
+
+
+@pytest.mark.parametrize(
+    "url, model, allowed",
+    [
+        ("http://host.docker.internal:11434", "qwen3.5:9b", True),
+        ("http://localhost:11434", "llama3.1:8b", True),
+        ("http://127.0.0.1:11434", "qwen3.5:9b", True),
+        # Not this computer, or one of Ollama's cloud models: real data stays out.
+        ("http://192.168.1.20:11434", "qwen3.5:9b", False),
+        ("https://ollama.com", "qwen3.5:9b", False),
+        ("http://localhost:11434", "gpt-oss:120b-cloud", False),
+        ("http://localhost:11434", "kimi-k2:cloud", False),
+    ],
+)
+def test_ollama_only_sees_real_data_when_local(url, model, allowed):
+    from app.ai.providers import OllamaProvider
+
+    assert OllamaProvider(url, model, 16384, "false").may_see_real_data is allowed
+
+
+def test_a_cloud_ollama_model_is_refused_on_real_data(monkeypatch):
+    from app.ai.providers import OllamaProvider
+
+    monkeypatch.setattr(config, "DATABASE_URL", "postgresql+psycopg://u:p@db/finance")
+    monkeypatch.setattr(config, "AI_ALLOW_REAL_DATA", False)
+    with pytest.raises(chat.PrivacyError, match="isn't running on this computer"):
+        chat.check_privacy(OllamaProvider("http://localhost:11434", "x:cloud", 16384, "false"))
+
+
+def test_ollama_errors_are_explained():
+    def missing(request):
+        return httpx.Response(404, json={"error": "model 'qwen3.5:9b' not found"})
+
+    with pytest.raises(chat.AIError, match="ollama pull qwen3.5:9b"):
+        _ollama(missing).reply("", [Message(role="user", text="hi")], [])
+
+    def down(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    with pytest.raises(chat.AIError, match="is the Ollama app running"):
+        _ollama(down).reply("", [Message(role="user", text="hi")], [])
+
+    def hang(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    from app.ai.providers import AITimeout
+
+    with pytest.raises(AITimeout, match="took too long"):
+        _ollama(hang).reply("", [Message(role="user", text="hi")], [])

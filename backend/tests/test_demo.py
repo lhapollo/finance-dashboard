@@ -72,3 +72,25 @@ def test_wiping_keeps_the_accounts(client, db_session, seeded):
     assert len(client.get("/accounts").json()) == 4
     assert client.get("/transactions").json()["total"] == 0
     seed(db_session, DAY, random.Random(2026))  # and seeding again works
+
+
+def test_the_rules_give_the_demo_its_categories(db_session, seeded):
+    """Connecting a sandbox bank or importing re-applies the category rules to every row, so
+    each demo category has to be what the rules would give. Otherwise a sync quietly turns
+    the fake paychecks into "uncategorized" money in, and spending goes negative."""
+    from sqlalchemy import select
+
+    from app.models import Transaction
+    from app.services.categories import categorize, load_rules
+
+    rules = load_rules()
+    wrong = sorted(
+        {
+            (t.raw_description, t.category, categorize(t.raw_description, rules))
+            for t in db_session.scalars(
+                select(Transaction).where(Transaction.category_source == "rule")
+            )
+            if categorize(t.raw_description, rules) != t.category
+        }
+    )
+    assert wrong == []

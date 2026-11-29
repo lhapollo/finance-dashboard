@@ -31,5 +31,15 @@ TIMEZONE = os.environ.get("TIMEZONE", "America/Toronto")
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "gemini")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Ollama: a model running on this Mac (https://ollama.com), so nothing leaves your computer.
+# The backend runs in Docker, where the Mac itself is host.docker.internal.
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:9b")
+# How much text the model can see at once (tokens). Ollama's default is small and it cuts
+# off the rest without saying so; the instructions, tools and results need room.
+OLLAMA_NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))
+# Let the model think before answering: "true" (slower, sometimes more accurate), "false",
+# or empty for the model's default.
+OLLAMA_THINK = os.environ.get("OLLAMA_THINK", "false").lower()
 # Set to "true" only once the provider is one you're OK sending real finances to.
 AI_ALLOW_REAL_DATA = os.environ.get("AI_ALLOW_REAL_DATA", "false").lower() == "true"

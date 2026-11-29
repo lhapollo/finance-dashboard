@@ -16,6 +16,29 @@ const SUGGESTIONS = [
   "Which buckets are overspent?",
 ];
 
+/** "Thinking…" while an answer is on its way. A model running on this Mac can take up to a
+ * minute (longer for the first question, while it loads), so after a few seconds this says
+ * so, with a running count, rather than looking stuck. */
+function Thinking() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <p className="text-muted-foreground" aria-live="polite">
+      Thinking…
+      {seconds >= 5 && (
+        <span className="ml-1 text-xs tabular">
+          {seconds}s · a model on your Mac can take up to a minute (the first answer
+          longer, while it loads)
+        </span>
+      )}
+    </p>
+  );
+}
+
 /** What each tool does, in words, for "How I got this". */
 const TOOL_NAMES: Record<string, string> = {
   get_spending: "Added up spending",
@@ -108,9 +131,7 @@ export default function AskPage() {
                   {t.error}
                 </p>
               ) : t.answer === undefined ? (
-                <p className="text-muted-foreground" aria-live="polite">
-                  Thinking…
-                </p>
+                <Thinking />
               ) : (
                 <div className="flex max-w-[85%] flex-col gap-1.5">
                   <div className="rounded-2xl rounded-bl-sm bg-muted px-3 py-2">

@@ -55,9 +55,10 @@ Its Plaid is sandbox-only, so it can't connect a real bank.
 
 ## Ask (AI chatbot)
 
-Questions in plain English ("how much did I spend on food last month vs September?"). The AI only picks which of the app's functions to call (`backend/app/ai/tools.py`); every number comes from the same code as the dashboard, and each answer shows the tools it used. Add a free `GEMINI_API_KEY` to `.env` (see `.env.example`).
+Questions in plain English ("how much did I spend on food last month vs September?"). The AI only picks which of the app's functions to call (`backend/app/ai/tools.py`); every number comes from the same code as the dashboard, and each answer shows the tools it used. Two ways to run it (`AI_PROVIDER` in `.env`, see `.env.example`):
 
-Gemini's free tier may use what it's sent for training, so Ask refuses to send real data: it only answers on the demo (http://localhost:3001/ask).
+- **Ollama (works on your real data).** A model running on your Mac, so nothing leaves your computer. Install [Ollama](https://ollama.com) (`brew install ollama`, then `brew services start ollama`), download a model with `ollama pull qwen3.5:9b` (7.6 GB), and set `AI_PROVIDER=ollama`. Expect 10–60 seconds per answer on an M2 with 16 GB. Ollama's cloud models (names ending in `-cloud`) run on Ollama's servers, so Ask refuses them for real data.
+- **Gemini (demo only).** Add a free `GEMINI_API_KEY`. Gemini's free tier may use what it's sent for training, so Ask refuses to send real data: it only answers on the demo (http://localhost:3001/ask).
 
 Accuracy is measured with 25 questions about the demo data, each checked against the right numbers worked out by code:
 
@@ -65,7 +66,9 @@ Accuracy is measured with 25 questions about the demo data, each checked against
 docker compose exec backend-demo python -m app.ai.eval
 ```
 
-Last run: 25/25 with `gemini-3.5-flash-lite`.
+To score a local model: `docker compose exec -e AI_PROVIDER=ollama -e OLLAMA_MODEL=qwen3.5:9b backend-demo python -m app.ai.eval --pause 0`
+
+Last runs (2026-11-29): 25/25 with `gemini-3.5-flash-lite`; 24/25 with `qwen3.5:9b` (13 minutes); 22/25 with `qwen3:8b` (9 minutes).
 
 ## Privacy
 

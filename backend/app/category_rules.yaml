@@ -30,6 +30,7 @@ groceries:
 dining:
   # Delivery
   - UBEREATS
+  - UBER EATS  # how card statements write it, e.g. "UBER EATS TORONTO ON"
   - DOORDASH*
   - SKIP THE DISHES
   # Chains
@@ -62,6 +63,8 @@ dining:
   - DAVES HOT CHICKEN
   - SANTOUKA
   - SANSOTEI
+  - PAI NORTHERN THAI
+  - THE KEG
   - AJISEN
   - LAZEEZ
   - TSUJIRI
@@ -241,5 +244,6 @@ income:
   - PROMOTIONAL BONUS INTEREST  # Tangerine savings promo rate, paid the 1st of the month
   - BONUS PAYOUT
   - RIPPLING  # payroll provider
+  - MAPLE LEAF SOFTWARE  # the demo app's made-up employer
   - EFT DEPOSIT FROM CANADA  # government payments, e.g. tax refunds
   - CAD ESSENTIALS

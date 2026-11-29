@@ -50,10 +50,14 @@ def check_privacy(provider: Provider) -> None:
     """Refuse before anything is sent: real finances only go to an approved provider."""
     if provider.may_see_real_data or on_demo_data() or config.AI_ALLOW_REAL_DATA:
         return
+    reason = (
+        "it isn't running on this computer"
+        if provider.name == "ollama"
+        else "its free tier may use what it's sent for training"
+    )
     raise PrivacyError(
-        f"{provider.name} isn't approved for your real data (its free tier may use what it's "
-        "sent for training), so Ask only works on the demo for now: "
-        "docker compose --profile demo up -d, then http://localhost:3001/ask"
+        f"{provider.name} isn't approved for your real data ({reason}), so Ask only works on "
+        "the demo for now: docker compose --profile demo up -d, then http://localhost:3001/ask"
     )
 
 

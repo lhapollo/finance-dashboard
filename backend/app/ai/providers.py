@@ -10,8 +10,10 @@ tier may use what it's sent to improve Google's models (and people may read it),
 only for the fake demo data unless AI_ALLOW_REAL_DATA is set on purpose.
 """
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import httpx2 as httpx
 
@@ -164,10 +166,120 @@ class GeminiProvider:
         }
 
 
+# Addresses that are this computer: the Mac itself, or the Mac as seen from Docker.
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
+
+
+class OllamaProvider:
+    """A model running on this Mac through Ollama (POST /api/chat with tools).
+    Docs: https://docs.ollama.com/capabilities/tool-calling
+
+    Nothing leaves the computer, so it may see real data, unless the address isn't this
+    computer or the model is one of Ollama's cloud models (they end in "-cloud" and run on
+    Ollama's servers)."""
+
+    name = "ollama"
+
+    def __init__(self, url: str, model: str, num_ctx: int, think: str):
+        self.model = model
+        self.num_ctx = num_ctx
+        self.think = {"true": True, "false": False}.get(think)  # None: the model's default
+        self.may_see_real_data = urlsplit(url).hostname in _LOCAL_HOSTS and not (
+            model.endswith("-cloud") or model.endswith(":cloud")
+        )
+        self._http = httpx.Client(
+            base_url=url,
+            # Local models are slower than a data centre, and the first question also loads
+            # the model into memory.
+            timeout=180,
+        )
+
+    def reply(self, system: str, messages: list[Message], tools: list[ToolSpec]) -> Message:
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}]
+            + [entry for m in messages for entry in self._entries(m)],
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.parameters,
+                    },
+                }
+                for t in tools
+            ],
+            "stream": False,
+            # Low randomness: the same question should get the same tool calls.
+            "options": {"temperature": 0, "num_ctx": self.num_ctx},
+        }
+        if self.think is not None:
+            body["think"] = self.think
+        try:
+            response = self._http.post("/api/chat", json=body)
+        except httpx.TimeoutException as e:
+            raise AITimeout("the local model took too long to answer; try again") from e
+        except httpx.ConnectError as e:
+            raise AIError("couldn't reach Ollama: is the Ollama app running on your Mac?") from e
+        except httpx.HTTPError as e:
+            raise AIError(f"couldn't reach Ollama: {e}") from e
+        if response.status_code != 200:
+            try:
+                message = response.json().get("error", "")
+            except ValueError:
+                message = response.text[:200]
+            if response.status_code == 404:
+                message = f"{message}. Download it with: ollama pull {self.model}"
+            raise AIError(f"Ollama: {message}")
+
+        reply = response.json().get("message") or {}
+        return Message(
+            role="model",
+            text=reply.get("content") or None,
+            tool_calls=[
+                ToolCall(call["function"]["name"], _arguments(call["function"]))
+                for call in reply.get("tool_calls") or []
+            ],
+        )
+
+    @staticmethod
+    def _entries(m: Message) -> list[dict[str, Any]]:
+        if m.role == "user":
+            return [{"role": "user", "content": m.text or ""}]
+        if m.role == "model":
+            entry: dict[str, Any] = {"role": "assistant", "content": m.text or ""}
+            if m.tool_calls:
+                entry["tool_calls"] = [
+                    {"function": {"name": c.name, "arguments": c.arguments}} for c in m.tool_calls
+                ]
+            return [entry]
+        # One message per result, in the order the calls were made.
+        return [
+            {"role": "tool", "tool_name": call.name, "content": json.dumps(result)}
+            for call, result in m.tool_results
+        ]
+
+
+def _arguments(function: dict[str, Any]) -> dict[str, Any]:
+    """A call's arguments: an object, though some models send them as a JSON string."""
+    arguments = function.get("arguments") or {}
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            return {}
+    return arguments if isinstance(arguments, dict) else {}
+
+
 def get_provider() -> Provider:
     """The provider set in .env (AI_PROVIDER). Tests replace this with a fake."""
     if config.AI_PROVIDER == "gemini":
         return GeminiProvider(config.GEMINI_API_KEY, config.GEMINI_MODEL)
+    if config.AI_PROVIDER == "ollama":
+        return OllamaProvider(
+            config.OLLAMA_URL, config.OLLAMA_MODEL, config.OLLAMA_NUM_CTX, config.OLLAMA_THINK
+        )
     raise AINotConfigured(f"unknown AI_PROVIDER {config.AI_PROVIDER!r}")
 
 

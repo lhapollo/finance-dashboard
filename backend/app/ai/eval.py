@@ -245,8 +245,11 @@ def main() -> None:
         if args.only
         else list(enumerate(cases, 1))[args.start - 1 :]
     )
+    print(f"Scoring {provider.name} ({getattr(provider, 'model', '?')})")
     passed = 0
+    started = time.monotonic()
     for number, case in picked:
+        asked = time.monotonic()
         with SessionLocal() as session:
             expected = case.expected(session)
             answer = None
@@ -260,7 +263,7 @@ def main() -> None:
                     print(f"   (rate limited, waiting {e.retry_after:.0f}s)")
                     time.sleep(e.retry_after + 1)
                 except AITimeout:
-                    print("   (Gemini timed out, trying again)")
+                    print("   (the AI timed out, trying again)")
                 except AIError as e:
                     answer = f"ERROR: {e}"
                     break
@@ -268,14 +271,16 @@ def main() -> None:
             _stop_early(passed, number - picked[0][0], "kept hitting the rate limit")
         ok = passes(answer, expected)
         passed += ok
-        print(f"{'PASS' if ok else 'FAIL'} {number:2}. {case.question}")
+        took = time.monotonic() - asked
+        print(f"{'PASS' if ok else 'FAIL'} {number:2}. ({took:4.0f}s) {case.question}")
         if not ok:
             print(f"        expected: {expected}")
             print(f"        answer:   {answer}")
         time.sleep(args.pause)
 
     total = len(picked)
-    print(f"\n{passed}/{total} correct ({passed / total * 100:.0f}%)")
+    minutes = (time.monotonic() - started) / 60
+    print(f"\n{passed}/{total} correct ({passed / total * 100:.0f}%) in {minutes:.1f} minutes")
 
 
 if __name__ == "__main__":
