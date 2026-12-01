@@ -32,6 +32,12 @@ services:
     image: node:26
     working_dir: /app
     env_file: .env
+    environment:
+      # Pages work out "this month" while the server draws them, then again in the browser.
+      # Containers run in UTC, so on a month's last evening the server would already be in
+      # the next month and the page wouldn't match ("Hydration failed"). Same zone as the
+      # backend's TIMEZONE.
+      TZ: ${TIMEZONE:-America/Toronto}
     command: sh ./docker-start.sh  # npm install only when packages changed
     ports:
       - "127.0.0.1:3000:3000"
@@ -77,6 +83,7 @@ services:
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8001
       NEXT_PUBLIC_DEMO: "true"  # hides Import: there are no real CSVs to upload here
+      TZ: ${TIMEZONE:-America/Toronto}  # see frontend above
     command: sh ./docker-start.sh  # npm install only when packages changed
     ports:
       - "127.0.0.1:3001:3000"
