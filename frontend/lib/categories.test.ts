@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { categoryColor, categoryLabel, OTHER, seriesFor, toChartRows } from "./categories";
+import { categoryColor, categoryLabel, OTHER, pieOrder, SERIES, seriesFor, toChartRows } from "./categories";
 
 describe("seriesFor / categoryColor", () => {
   it("gives the big categories their own fixed slot", () => {
@@ -70,5 +70,48 @@ describe("toChartRows", () => {
     const rows = toChartRows([{ period: "2025-01-01", category: "dining", total_cents: 1 }], periods);
 
     expect(rows.every((r) => r.dining === 0)).toBe(true);
+  });
+});
+
+describe("pieOrder", () => {
+  // Pairs the palette validator says must never touch (see CLASHING in categories.ts).
+  const clashing = [
+    ["dining", "subscriptions"],
+    ["shopping", "entertainment"],
+    ["shopping", "games"],
+    ["shopping", "transport"],
+    ["groceries", "games"],
+    ["groceries", "transport"],
+    ["groceries", OTHER],
+    ["entertainment", "transport"],
+    ["games", OTHER],
+  ];
+  const touching = (ring: string[]) =>
+    ring.map((s, i) => [s, ring[(i + 1) % ring.length]].sort().join("|"));
+  const clashes = (ring: string[]) =>
+    touching(ring).filter((pair) => clashing.some((c) => [...c].sort().join("|") === pair));
+
+  it("keeps SERIES order when nothing clashes", () => {
+    expect(pieOrder(["groceries", "dining", "shopping"])).toEqual(["dining", "shopping", "groceries"]);
+  });
+
+  it("keeps dining and subscriptions apart even though the ring wraps around", () => {
+    const ring = pieOrder(["dining", "shopping", "subscriptions"]);
+    expect(ring).toHaveLength(3);
+    // With 3 slices everyone touches everyone, so add a 4th to give it room.
+    const four = pieOrder(["dining", "shopping", "groceries", "subscriptions"]);
+    expect(clashes(four)).toEqual([]);
+  });
+
+  it("finds a ring with no clashing neighbours for every series together", () => {
+    const ring = pieOrder([...SERIES]);
+    expect([...ring].sort()).toEqual([...SERIES].sort());
+    expect(clashes(ring)).toEqual([]);
+  });
+
+  it("keeps every slice exactly once", () => {
+    const some = ["transport", OTHER, "games", "dining", "entertainment"];
+    expect([...pieOrder(some)].sort()).toEqual([...some].sort());
+    expect(clashes(pieOrder(some))).toEqual([]);
   });
 });

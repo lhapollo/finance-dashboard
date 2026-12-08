@@ -1,18 +1,26 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Cell, Pie, PieChart } from "recharts";
 
 import { FillBar } from "@/components/fill-bar";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { query, useApi, type CategoryTotal } from "@/lib/api";
-import { SERIES, categoryColor, categoryLabel, seriesFor } from "@/lib/categories";
+import { OTHER, SERIES, categoryColor, categoryLabel, pieOrder, seriesFor } from "@/lib/categories";
 import { addMonths, formatCurrency, formatMonth } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** The month's spending per category, largest first, as labelled bars. Doubles as the
- * chart's table view: every category is listed by name with its exact amount. A category
- * where refunds outweighed spending shows its (negative) amount in green with no bar. */
+type View = "pie" | "bars";
+
+/** The month's spending per category, as a pie or as labelled bars (a switch picks).
+ * The bars double as the table view: every category is listed by name with its exact
+ * amount, and a category where refunds outweighed spending shows its (negative) amount in
+ * green with no bar. */
 export function CategoryBreakdown({
   month,
   refreshKey = 0,
@@ -26,6 +34,7 @@ export function CategoryBreakdown({
     `/summary/categories${query({ start, end })}`,
     refreshKey,
   );
+  const [view, setView] = useState<View>("pie");
   const largest = Math.max(0, data?.[0]?.total_cents ?? 0);
 
   return (
@@ -33,6 +42,21 @@ export function CategoryBreakdown({
       <CardHeader>
         <CardTitle>By category</CardTitle>
         <CardDescription>{formatMonth(start)}</CardDescription>
+        <CardAction>
+          <div className="flex rounded-lg bg-muted p-0.5" role="group" aria-label="Show as">
+            {(["pie", "bars"] as const).map((v) => (
+              <Button
+                key={v}
+                size="xs"
+                variant={view === v ? "outline" : "ghost"}
+                aria-pressed={view === v}
+                onClick={() => setView(v)}
+              >
+                {v === "pie" ? "Pie" : "Bars"}
+              </Button>
+            ))}
+          </div>
+        </CardAction>
       </CardHeader>
       <CardContent>
         {error ? (
@@ -45,9 +69,9 @@ export function CategoryBreakdown({
           </div>
         ) : data.length === 0 ? (
           <p className="text-sm text-muted-foreground">No spending this month.</p>
+        ) : view === "pie" ? (
+          <CategoryPie totals={data} start={start} end={end} />
         ) : (
-          <div className="flex flex-col gap-4">
-          <SplitBar totals={data} />
           <ul className="flex flex-col gap-2.5">
             {data.map(({ category, total_cents }) => (
               <li key={category}>
@@ -77,51 +101,120 @@ export function CategoryBreakdown({
               </li>
             ))}
           </ul>
-          </div>
         )}
       </CardContent>
     </Card>
   );
 }
 
-/** How the month's spending splits up, at a glance: one block per category, sized by its
- * share, in the same colors as the list below it (which gives the names and amounts).
- * Categories without a color slot are folded into one gray "Other" block at the end. The
- * list is the bar's legend and table view. */
-function SplitBar({ totals }: { totals: CategoryTotal[] }) {
-  const blocks = new Map<string, number>();
+const pieConfig: ChartConfig = Object.fromEntries(
+  SERIES.map((s) => [s, { label: s === OTHER ? "Other" : categoryLabel(s), color: categoryColor(s) }]),
+);
+
+type Slice = { series: string; cents: number; share: number };
+
+/** How the month's spending splits up: a ring with one slice per category, and beside it
+ * the slices largest first with their amounts and shares. Categories without a color of
+ * their own share a gray "Other" slice. A category where refunds outweighed spending has
+ * no share to show; the Bars view lists it. Clicking a slice or a row opens its
+ * transactions ("Other" opens the whole month). */
+function CategoryPie({ totals, start, end }: { totals: CategoryTotal[]; start: string; end: string }) {
+  const router = useRouter();
+  const amounts = new Map<string, number>();
   for (const { category, total_cents } of totals) {
-    if (total_cents <= 0) continue; // refunds outweighed spending: no share to show
+    if (total_cents <= 0) continue;
     const series = seriesFor(category);
-    blocks.set(series, (blocks.get(series) ?? 0) + total_cents);
+    amounts.set(series, (amounts.get(series) ?? 0) + total_cents);
   }
-  // Fixed slot order, not biggest first: the palette is checked for colorblind-safe
-  // neighbours in that order. The list below ranks them.
-  const ordered = SERIES.filter((series) => blocks.has(series)).map(
-    (series) => [series, blocks.get(series)!] as const,
-  );
-  const total = ordered.reduce((sum, [, cents]) => sum + cents, 0);
-  if (total === 0) return null;
+  const total = [...amounts.values()].reduce((sum, cents) => sum + cents, 0);
+  if (total === 0) {
+    return <p className="text-sm text-muted-foreground">Refunds outweighed spending this month.</p>;
+  }
+  const slice = (series: string): Slice => {
+    const cents = amounts.get(series)!;
+    return { series, cents, share: cents / total };
+  };
+  // Drawn in an order that keeps look-alike colors from touching; listed biggest first.
+  const slices = pieOrder([...amounts.keys()]).map(slice);
+  const ranked = [...slices].sort((a, b) => b.cents - a.cents);
+  const hrefFor = (series: string) =>
+    `/transactions${query({ category: series === OTHER ? undefined : series, start, end })}`;
+  const refunded = totals.filter((t) => t.total_cents < 0).length;
 
   return (
-    <div
-      className="flex h-3 w-full gap-0.5"
-      role="img"
-      aria-label={`Spending split: ${ordered
-        .map(([series, cents]) => `${categoryLabel(series)} ${Math.round((cents / total) * 100)}%`)
-        .join(", ")}`}
-    >
-      {ordered.map(([series, cents]) => {
-        const pct = (cents / total) * 100;
-        return (
-          <div
-            key={series}
-            className="h-full min-w-1 rounded-[3px] transition-opacity hover:opacity-80"
-            style={{ width: `${pct}%`, background: categoryColor(series) }}
-            title={`${categoryLabel(series)}: ${formatCurrency(cents)} (${Math.round(pct)}%)`}
+    // Pie on top, list below at full width: the card is a narrow column on the dashboard,
+    // too narrow to fit the list beside the pie without cutting it off.
+    <div className="flex flex-col items-center gap-5">
+      <ChartContainer config={pieConfig} className="aspect-square h-48 shrink-0">
+        <PieChart>
+          <ChartTooltip
+            content={({ active, payload }) =>
+              active && payload?.length ? <SliceTooltip slice={payload[0].payload as Slice} /> : null
+            }
           />
-        );
-      })}
+          <Pie
+            data={slices}
+            dataKey="cents"
+            nameKey="series"
+            innerRadius="58%"
+            outerRadius="100%"
+            startAngle={90}
+            endAngle={-270} // clockwise from 12 o'clock
+            stroke="var(--card)" // a thin gap between slices
+            strokeWidth={2}
+            isAnimationActive={false}
+            className="cursor-pointer"
+            onClick={(_, i) => router.push(hrefFor(slices[i].series))}
+          >
+            {slices.map((s) => (
+              <Cell key={s.series} fill={categoryColor(s.series)} />
+            ))}
+          </Pie>
+        </PieChart>
+      </ChartContainer>
+
+      <ul className="flex w-full flex-col gap-1.5 text-sm">
+        {ranked.map(({ series, cents, share }) => (
+          <li key={series}>
+            <Link
+              href={hrefFor(series)}
+              className="group flex items-baseline gap-2 rounded-md transition-transform duration-200 ease-out hover:translate-x-1"
+            >
+              <span
+                className="size-2.5 shrink-0 self-center rounded-[3px]"
+                style={{ background: categoryColor(series) }}
+              />
+              <span className="min-w-0 flex-1 truncate group-hover:underline">{pieConfig[series].label}</span>
+              <span className="tabular">{formatCurrency(cents)}</span>
+              <span className="w-10 text-right text-xs text-muted-foreground tabular">
+                {formatShare(share)}
+              </span>
+            </Link>
+          </li>
+        ))}
+        {refunded > 0 && (
+          <li className="pt-1 text-xs text-muted-foreground">
+            Refunds outweighed spending in {refunded === 1 ? "1 category" : `${refunded} categories`};
+            see Bars.
+          </li>
+        )}
+      </ul>
     </div>
   );
+}
+
+function SliceTooltip({ slice }: { slice: Slice }) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg border bg-popover px-3 py-2 text-xs shadow-md">
+      <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: categoryColor(slice.series) }} />
+      <span className="font-medium">{pieConfig[slice.series].label}</span>
+      <span className="tabular">{formatCurrency(slice.cents)}</span>
+      <span className="text-muted-foreground tabular">{formatShare(slice.share)}</span>
+    </div>
+  );
+}
+
+/** 0.314 -> "31%"; tiny shares say "<1%" rather than "0%". */
+function formatShare(share: number): string {
+  return share > 0 && share < 0.005 ? "<1%" : `${Math.round(share * 100)}%`;
 }
