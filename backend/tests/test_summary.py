@@ -39,6 +39,8 @@ def test_month_summary(client, october):
     assert body == {
         "month": "2026-10-01",
         "spent_cents": spent,
+        "fixed_cents": 0,  # none of these are fixed costs
+        "variable_cents": spent,
         "income_cents": 0,  # a refund isn't income; the card payment is a transfer
         "net_cents": -spent,
         "previous_spent_cents": 5000,

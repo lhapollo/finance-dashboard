@@ -16,8 +16,9 @@ from app.schemas import (
 )
 from app.services.budget import start_date
 from app.services.categories import apply_rules
+from app.services.category_list import fixed_categories
 from app.services.renames import apply_renames, rename_merchant
-from app.services.summaries import transactions_in_bucket
+from app.services.summaries import INCOME_CATEGORIES, transactions_in_bucket
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -29,6 +30,27 @@ _WITH_PAYBACKS = (
     selectinload(Transaction.split_paybacks),
     selectinload(Transaction.splits).selectinload(TransactionSplit.reimburses),
 )
+
+
+def _counts_toward(matches):
+    """Rows that count toward a category `matches` accepts: by their own category, through
+    the purchase they pay back, or through any split part. `matches` takes a category column
+    and returns a condition on it."""
+    purchases = select(Transaction.id).where(matches(Transaction.category)).scalar_subquery()
+    return or_(
+        and_(
+            Transaction.reimburses_id.is_(None),
+            ~Transaction.splits.any(),
+            matches(Transaction.category),
+        ),
+        Transaction.reimburses_id.in_(purchases),
+        Transaction.splits.any(
+            or_(
+                and_(TransactionSplit.reimburses_id.is_(None), matches(TransactionSplit.category)),
+                TransactionSplit.reimburses_id.in_(purchases),
+            )
+        ),
+    )
 
 
 @router.get("")
@@ -44,6 +66,7 @@ def list_transactions(
     reimbursable: bool | None = None,
     bucket_id: int | None = None,
     unbucketed: bool = False,
+    kind: Literal["fixed", "variable"] | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     order: Literal["desc", "asc"] = "desc",
@@ -57,7 +80,9 @@ def list_transactions(
     money=out is only money out, money=in only money in.
 
     bucket_id: spending that comes out of that bucket since the budget started (refunds and
-    paybacks into it too); unbucketed=true: spending since then that no bucket covers."""
+    paybacks into it too); unbucketed=true: spending since then that no bucket covers.
+    kind=fixed: in a fixed-cost category (rent, bills); kind=variable: the rest of spending.
+    Both leave out transfers and income, and match categories like `category` does."""
     filters = []
     if bucket_id is not None or unbucketed:
         budget_start = start_date(session)
@@ -68,27 +93,15 @@ def list_transactions(
     if account_id is not None:
         filters.append(Transaction.account_id == account_id)
     if category is not None:
-        in_category = select(Transaction.id).where(Transaction.category == category)
-        purchases = in_category.scalar_subquery()
-        filters.append(
-            or_(
-                and_(
-                    Transaction.reimburses_id.is_(None),
-                    ~Transaction.splits.any(),
-                    Transaction.category == category,
-                ),
-                Transaction.reimburses_id.in_(purchases),
-                Transaction.splits.any(
-                    or_(
-                        and_(
-                            TransactionSplit.reimburses_id.is_(None),
-                            TransactionSplit.category == category,
-                        ),
-                        TransactionSplit.reimburses_id.in_(purchases),
-                    )
-                ),
-            )
-        )
+        filters.append(_counts_toward(lambda column: column == category))
+    if kind is not None:
+        fixed = fixed_categories(session)
+        if kind == "fixed":
+            filters.append(_counts_toward(lambda column: column.in_(fixed)))
+        else:
+            not_variable = fixed | set(INCOME_CATEGORIES)
+            filters.append(_counts_toward(lambda column: column.not_in(not_variable)))
+        filters.append(Transaction.is_transfer.is_(False))
     if money == "in":
         filters.append(Transaction.amount_cents > 0)
     elif money == "out":

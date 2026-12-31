@@ -57,6 +57,29 @@ def _tidy_category(v: str) -> str:
     return v
 
 
+class CategoryOut(BaseModel):
+    name: str  # lowercase, as stored on transactions
+    fixed: bool  # a fixed cost (rent, bills) rather than spending I choose; never for income
+    income: bool  # income and rewards: money in, neither fixed nor variable
+    built_in: bool
+    count: int  # transactions and split parts in it
+    can_delete: bool  # one I created that nothing uses
+
+
+class CategoryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+    fixed: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, v: str) -> str:
+        return _tidy_category(v)
+
+
+class CategoryUpdate(BaseModel):
+    fixed: bool
+
+
 class SplitOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -192,6 +215,9 @@ class PeriodCategoryTotal(BaseModel):
 class MonthSummary(BaseModel):
     month: date  # first day of the month
     spent_cents: int  # positive number
+    # spent, split into fixed costs (rent, bills) and the rest: fixed + variable = spent.
+    fixed_cents: int
+    variable_cents: int
     income_cents: int
     net_cents: int  # income - spent
     previous_spent_cents: int

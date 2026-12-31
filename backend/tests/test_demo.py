@@ -32,7 +32,8 @@ def test_transfers_and_card_payments_pair_up(client, seeded):
 def test_the_dashboard_has_numbers(client, seeded):
     month = client.get("/summary/month?month=2026-10").json()
     assert month["spent_cents"] > 50_000 and month["income_cents"] > 400_000
-    categories = {c["category"] for c in client.get("/summary/categories?month=2026-10").json()}
+    october = client.get("/summary/categories?start=2026-10-01&end=2026-11-01").json()
+    categories = {c["category"] for c in october}
     assert {"groceries", "dining", "home"} <= categories
 
 

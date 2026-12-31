@@ -27,6 +27,7 @@ from app.models import (
     Allocation,
     Bucket,
     BudgetSettings,
+    Category,
     CategoryBucket,
     Transaction,
     TransactionSplit,
@@ -132,14 +133,15 @@ def _bucket_out(b: Bucket, allocated: int, spent: int) -> BucketOut:
 
 
 def known_categories(session: Session) -> set[str]:
-    """Categories in the rule files or on any transaction or split part."""
+    """Categories in the rule files, on any transaction or split part, or created by me."""
     try:
         from_rules = {r.category for r in load_rules()}
     except ValueError:  # a typo in a rules file; the transactions still name categories
         from_rules = set()
     used = session.scalars(select(Transaction.category).distinct()).all()
     in_parts = session.scalars(select(TransactionSplit.category).distinct()).all()
-    return from_rules | set(used) | set(in_parts)
+    created = session.scalars(select(Category.name)).all()
+    return from_rules | set(used) | set(in_parts) | set(created)
 
 
 def link_matching_category(session: Session, bucket: Bucket) -> None:

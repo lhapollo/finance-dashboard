@@ -55,7 +55,23 @@ function Dashboard() {
         <StatCard
           label="Spent"
           value={summary && <AnimatedNumber value={summary.spent_cents} format={formatWholeDollars} />}
-          detail={summary && `${formatCurrency(summary.spent_cents)} in ${formatMonth(summary.month)}`}
+          detail={
+            summary && (
+              <span title="Fixed costs are what you have to pay (rent, bills); variable is what you choose to spend. Set which is which on the Categories page.">
+                {(["fixed", "variable"] as const).map((kind, i) => (
+                  <span key={kind}>
+                    {i > 0 && " · "}
+                    <Link
+                      href={`/transactions${query({ kind, start: `${month}-01`, end: `${addMonths(month, 1)}-01` })}`}
+                      className="hover:underline"
+                    >
+                      {formatCurrency(kind === "fixed" ? summary.fixed_cents : summary.variable_cents)} {kind}
+                    </Link>
+                  </span>
+                ))}
+              </span>
+            )
+          }
         />
         <StatCard
           label={`Change vs ${previous}`}

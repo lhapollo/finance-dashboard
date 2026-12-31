@@ -25,14 +25,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { query, send, useApi, type Bucket, type Budget, type CategoryBucket } from "@/lib/api";
 import { checkOpening, goalStatus } from "@/lib/budget";
 import {
-  ALL_CATEGORIES,
   INCOME_CATEGORIES,
-  categoryColor,
   categoryLabel,
 } from "@/lib/categories";
 import { formatCurrency, formatDay, timeAgo, toIsoDate } from "@/lib/format";
 import { parseDollars } from "@/lib/splits";
 import { useAutoSync } from "@/lib/use-auto-sync";
+import { useCategories } from "@/lib/use-categories";
+import { useCategoryColors } from "@/lib/use-category-colors";
 import { cn } from "@/lib/utils";
 
 export default function BucketsPage() {
@@ -665,6 +665,8 @@ function CategoryDefaults({
   startDate: string;
   onChanged: () => void;
 }) {
+  const { categoryColor } = useCategoryColors();
+  const { names } = useCategories();
   const { data, error, reload } = useApi<CategoryBucket[]>("/budget/categories");
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -703,10 +705,10 @@ function CategoryDefaults({
     ...Object.fromEntries(buckets.map((b) => [String(b.id), b.name])),
   };
   // Every spending category, so defaults can be set before there's any spending: the
-  // backend's list (biggest spending first), then the rest.
+  // ones with spending (biggest first), then the rest.
   const rows: CategoryBucket[] | null = data && [
     ...data,
-    ...ALL_CATEGORIES.filter(
+    ...names.filter(
       (c) => !INCOME_CATEGORIES.includes(c) && !data.some((d) => d.category === c),
     ).map((c) => ({ category: c, bucket_id: null, spent_cents: 0 })),
   ];

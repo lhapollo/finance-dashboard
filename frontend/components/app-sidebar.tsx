@@ -6,6 +6,7 @@ import {
   LayoutDashboardIcon,
   MessageCircleIcon,
   PiggyBankIcon,
+  TagIcon,
   UploadIcon,
   WalletIcon,
 } from "lucide-react";
@@ -22,6 +23,7 @@ const NAV = [
   // The demo runs on fake data, so there's nothing to upload.
   ...(IS_DEMO ? [] : [{ href: "/import", label: "Import", icon: UploadIcon }]),
   { href: "/buckets", label: "Buckets", icon: PiggyBankIcon },
+  { href: "/categories", label: "Categories", icon: TagIcon },
   { href: "/ask", label: "Ask", icon: MessageCircleIcon },
 ];
 

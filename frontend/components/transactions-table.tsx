@@ -21,9 +21,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api, query, useApi, type Transaction, type TransactionPage } from "@/lib/api";
-import { ALL_CATEGORIES, categoryColor, categoryLabel } from "@/lib/categories";
+import { categoryLabel } from "@/lib/categories";
+import { useCategories } from "@/lib/use-categories";
 import { formatCurrency, formatDay } from "@/lib/format";
 import { pageIndex } from "@/lib/transactions";
+import { useCategoryColors } from "@/lib/use-category-colors";
 import { cn } from "@/lib/utils";
 
 export type TransactionFilters = {
@@ -34,6 +36,7 @@ export type TransactionFilters = {
   reimbursable?: boolean; // true shows only purchases someone will pay back
   bucket_id?: number; // spending out of this bucket since the budget started
   unbucketed?: boolean; // true: spending since then that no bucket covers
+  kind?: "fixed" | "variable"; // fixed costs (rent, bills) or the rest of spending
   start?: string;
   end?: string;
   search?: string;
@@ -41,8 +44,6 @@ export type TransactionFilters = {
 };
 
 export type SortOrder = "desc" | "asc"; // newest first / oldest first
-
-const CATEGORY_ITEMS = Object.fromEntries(ALL_CATEGORIES.map((c) => [c, categoryLabel(c)]));
 
 /**
  * Transactions, newest first, with the category and the transfer flag editable in place.
@@ -67,6 +68,8 @@ export function TransactionsTable({
   /** When given, the Date header becomes a button that flips the sort order. */
   onOrderChange?: (order: SortOrder) => void;
 }) {
+  const { categoryColor } = useCategoryColors();
+  const { items: CATEGORY_ITEMS } = useCategories();
   const [page, setPage] = useState(0);
   // Back to page 1 whenever the filters change. (Adjusting state during render is React's
   // recommended way to reset state on a prop change, rather than an effect.)

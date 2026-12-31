@@ -20,11 +20,13 @@ import {
   type Transaction,
   type TransactionPage,
 } from "@/lib/api";
-import { ALL_CATEGORIES, INCOME_CATEGORIES, categoryColor, categoryLabel } from "@/lib/categories";
+import { INCOME_CATEGORIES, categoryLabel } from "@/lib/categories";
 import { checkSplit, parseDollars } from "@/lib/splits";
 import { addDays, formatCurrency, formatDay, parseDate } from "@/lib/format";
 import { foreignAmount } from "@/lib/transactions";
+import { useCategoryColors } from "@/lib/use-category-colors";
 import { cn } from "@/lib/utils";
+import { useCategories } from "@/lib/use-categories";
 
 /**
  * A side panel with everything known about one transaction, where it can also be renamed,
@@ -67,6 +69,7 @@ function Details({
   onSelect: (id: number) => void;
   onChanged: () => void;
 }) {
+  const { categoryColor } = useCategoryColors();
   const { data: t, error, reload } = useApi<Transaction>(`/transactions/${id}`);
   const { data: accounts } = useApi<Account[]>("/accounts");
   // While the split editor is open, the whole-transaction payback and reimbursable rows
@@ -667,6 +670,7 @@ function SplitSection({
   onSelect: (id: number) => void;
   onSaved: () => void;
 }) {
+  const { categoryColor } = useCategoryColors();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -763,8 +767,6 @@ function SplitSection({
   );
 }
 
-const CATEGORY_ITEMS = Object.fromEntries(ALL_CATEGORIES.map((c) => [c, categoryLabel(c)]));
-
 function SplitEditor({
   t,
   accounts,
@@ -780,6 +782,8 @@ function SplitEditor({
   onSave: (parts: { amount_cents: number; category: string; reimburses_id: number | null }[]) => void;
   onCancel: () => void;
 }) {
+  const { items: CATEGORY_ITEMS } = useCategories();
+  const { categoryColor } = useCategoryColors();
   const dollars = (cents: number) => (Math.abs(cents) / 100).toFixed(2);
   const [parts, setParts] = useState<DraftPart[]>(() =>
     t.splits.length > 0

@@ -270,6 +270,19 @@ class BudgetSettings(Base):
     start_date: Mapped[date] = mapped_column(Date)
 
 
+class Category(Base):
+    """A category I created, or one whose fixed/variable setting I changed. The built-in
+    categories don't need a row: see app/services/category_list.py."""
+
+    __tablename__ = "categories"
+
+    # Lowercase, as on transactions.
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    # A fixed cost (rent, a subscription: something I have to pay) rather than spending I choose.
+    fixed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class CategoryBucket(Base):
     """The bucket a category's spending comes out of by default, e.g. groceries -> Food.
     Worked out when totals are calculated, so changing it re-sorts past spending too."""

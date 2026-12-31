@@ -34,6 +34,7 @@ from app.schemas import (
     PeriodCategoryTotal,
     ReimbursementSummary,
 )
+from app.services.category_list import fixed_categories
 
 INCOME_CATEGORIES = ("income", "rewards")
 
@@ -105,11 +106,17 @@ def spent_and_income(session: Session, start: date, end: date) -> tuple[int, int
 
 def month_summary(session: Session, month: date) -> MonthSummary:
     start = month_start(month)
-    spent, income = spent_and_income(session, start, add_months(start, 1))
+    end = add_months(start, 1)
+    spent, income = spent_and_income(session, start, end)
     previous, _ = spent_and_income(session, add_months(start, -1), start)
+    fixed_names = fixed_categories(session)
+    by_category = spending_by_category(session, start, end)
+    fixed = sum(t.total_cents for t in by_category if t.category in fixed_names)
     return MonthSummary(
         month=start,
         spent_cents=spent,
+        fixed_cents=fixed,
+        variable_cents=spent - fixed,
         income_cents=income,
         net_cents=income - spent,
         previous_spent_cents=previous,

@@ -16,16 +16,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { query, useApi, type Account, type Budget } from "@/lib/api";
 import { useAutoSync } from "@/lib/use-auto-sync";
-import { ALL_CATEGORIES, categoryColor, categoryLabel } from "@/lib/categories";
+import { categoryLabel } from "@/lib/categories";
 import { addDays, datePresets, type DateRange } from "@/lib/format";
+import { useCategories } from "@/lib/use-categories";
+import { useCategoryColors } from "@/lib/use-category-colors";
 import { cn } from "@/lib/utils";
 
 // The Select needs a value for "no filter"; it never reaches the URL or the API.
 const ALL = "all";
-const CATEGORY_ITEMS = {
-  [ALL]: "All categories",
-  ...Object.fromEntries(ALL_CATEGORIES.map((c) => [c, categoryLabel(c)])),
-};
+const KIND_ITEMS = { [ALL]: "Fixed and variable", fixed: "Fixed costs", variable: "Variable spending" };
 const MONEY_ITEMS = { [ALL]: "Money in and out", out: "Money out", in: "Money in" };
 const ALL_ACCOUNTS = { [ALL]: "All accounts" };
 
@@ -44,11 +43,15 @@ export default function TransactionsPage() {
 /** Filters live in the URL, so a link like /transactions?category=dining opens filtered,
  * and a refresh or a bookmark keeps them. */
 function FilteredTransactions() {
+  const { categoryColor } = useCategoryColors();
+  const { items } = useCategories();
+  const CATEGORY_ITEMS = { [ALL]: "All categories", ...items };
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
 
   const money = params.get("money");
+  const kind = params.get("kind");
   const accountId = Number(params.get("account_id"));
   const bucketId = Number(params.get("bucket_id"));
   const filters: TransactionFilters = {
@@ -59,6 +62,7 @@ function FilteredTransactions() {
     reimbursable: params.get("reimbursable") === "true" ? true : undefined,
     bucket_id: Number.isInteger(bucketId) && bucketId > 0 ? bucketId : undefined,
     unbucketed: params.get("unbucketed") === "true" ? true : undefined,
+    kind: kind === "fixed" || kind === "variable" ? kind : undefined,
     start: params.get("start") ?? undefined,
     end: params.get("end") ?? undefined,
     search: params.get("search") ?? undefined,
@@ -95,6 +99,7 @@ function FilteredTransactions() {
     filters.reimbursable ||
     filters.bucket_id ||
     filters.unbucketed ||
+    filters.kind ||
     filters.start ||
     filters.end ||
     filters.search;
@@ -184,6 +189,27 @@ function FilteredTransactions() {
             </SelectTrigger>
             <SelectContent>
               {Object.entries(MONEY_ITEMS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            items={KIND_ITEMS}
+            value={filters.kind ?? ALL}
+            onValueChange={(value) =>
+              setFilters({
+                ...filters,
+                kind: value === "fixed" || value === "variable" ? value : undefined,
+              })
+            }
+          >
+            <SelectTrigger size="sm" className="w-44" aria-label="Fixed costs or variable spending">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(KIND_ITEMS).map(([value, label]) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>

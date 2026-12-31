@@ -62,6 +62,8 @@ export type TransactionPage = { items: Transaction[]; total: number };
 export type MonthSummary = {
   month: string;
   spent_cents: number;
+  fixed_cents: number; // of spent: fixed costs (rent, bills). fixed + variable = spent
+  variable_cents: number;
   income_cents: number;
   net_cents: number;
   previous_spent_cents: number;
@@ -71,6 +73,16 @@ export type MonthSummary = {
 export type ReimbursementSummary = {
   waiting_cents: number; // still owed to me, all time (positive)
   count: number; // reimbursable purchases not fully paid back yet
+};
+
+/** A category to pick. Mirrors CategoryOut in backend/app/schemas.py. */
+export type Category = {
+  name: string; // lowercase, as on transactions
+  fixed: boolean; // a fixed cost (rent, bills), not spending I choose; never for income
+  income: boolean; // income and rewards
+  built_in: boolean;
+  count: number; // transactions and split parts in it
+  can_delete: boolean; // one I created that nothing uses
 };
 
 export type CategoryTotal = { category: string; total_cents: number };

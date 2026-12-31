@@ -68,6 +68,7 @@ _TABLES = [
     "allocations",
     "paycheck_rules",
     "category_buckets",
+    "categories",
     "income_sources",
     "budget_settings",
     "transaction_splits",

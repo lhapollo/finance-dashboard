@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { categoryColor, categoryLabel, OTHER, pieOrder, SERIES, seriesFor, toChartRows } from "./categories";
+import * as categories from "./categories";
+import { CATEGORY_SLOTS, categoryLabel, OTHER, seriesOf, topSlots } from "./categories";
+
+// The fixed colors, unless a test says otherwise.
+const SERIES = seriesOf(CATEGORY_SLOTS);
+const seriesFor = (c: string) => categories.seriesFor(c, CATEGORY_SLOTS);
+const categoryColor = (c: string) => categories.categoryColor(c, CATEGORY_SLOTS, "classic");
+const pieOrder = (series: string[]) => categories.pieOrder(series, CATEGORY_SLOTS, "classic");
+const toChartRows = (totals: Parameters<typeof categories.toChartRows>[0], periods: string[]) =>
+  categories.toChartRows(totals, periods, CATEGORY_SLOTS);
 
 describe("seriesFor / categoryColor", () => {
   it("gives the big categories their own fixed slot", () => {
@@ -74,7 +83,7 @@ describe("toChartRows", () => {
 });
 
 describe("pieOrder", () => {
-  // Pairs the palette validator says must never touch (see CLASHING in categories.ts).
+  // Pairs the palette validator says must never touch (Classic's `clashing` in palettes.ts).
   const clashing = [
     ["dining", "subscriptions"],
     ["shopping", "entertainment"],
@@ -91,7 +100,7 @@ describe("pieOrder", () => {
   const clashes = (ring: string[]) =>
     touching(ring).filter((pair) => clashing.some((c) => [...c].sort().join("|") === pair));
 
-  it("keeps SERIES order when nothing clashes", () => {
+  it("keeps slot order when nothing clashes", () => {
     expect(pieOrder(["groceries", "dining", "shopping"])).toEqual(["dining", "shopping", "groceries"]);
   });
 
@@ -113,5 +122,55 @@ describe("pieOrder", () => {
     const some = ["transport", OTHER, "games", "dining", "entertainment"];
     expect([...pieOrder(some)].sort()).toEqual([...some].sort());
     expect(clashes(pieOrder(some))).toEqual([]);
+  });
+});
+
+describe("topSlots", () => {
+  const spent = (category: string, total_cents: number) => ({ category, total_cents });
+
+  it("gives the colors to the biggest categories, added up over every month", () => {
+    const slots = topSlots([spent("dining", 500), spent("home", 400), spent("home", 400), spent("travel", 100)]);
+
+    expect(slots.slice(0, 3)).toEqual(["home", "dining", "travel"]);
+    expect(categories.categoryColor("home", slots, "classic")).toBe("var(--cat-1)");
+    expect(categories.categoryColor("home", slots, "vivid")).toBe("var(--cat-vivid-1)");
+  });
+
+  it("stops at 7, and the rest share Other", () => {
+    const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const slots = topSlots(names.map((n, i) => spent(n, 800 - i)));
+
+    expect(slots).toEqual(names.slice(0, 7));
+    expect(categories.seriesFor("h", slots)).toBe(OTHER);
+    const [row] = categories.toChartRows(
+      [{ period: "p", ...spent("a", 5) }, { period: "p", ...spent("h", 3) }, { period: "p", ...spent("dining", 2) }],
+      ["p"],
+      slots,
+    );
+    expect([row.a, row[OTHER]]).toEqual([5, 5]);
+  });
+
+  it("skips uncategorized and categories that refunds pushed below zero", () => {
+    const slots = topSlots([spent("uncategorized", 900), spent("cash", -300), spent("travel", 100)]);
+
+    expect(slots[0]).toBe("travel");
+    expect(slots).not.toContain("uncategorized");
+    expect(slots).not.toContain("cash");
+  });
+
+  it("fills up with the fixed categories, without repeats", () => {
+    expect(topSlots([])).toEqual([...CATEGORY_SLOTS]);
+    const slots = topSlots([spent("games", 5)]);
+    expect(slots[0]).toBe("games");
+    expect(new Set(slots).size).toBe(7);
+  });
+
+  it("keeps look-alike colors apart in the pie whichever categories have them", () => {
+    const slots = ["home", "travel", "fees", "health", "taxes", "cash", "games"];
+    const ring = categories.pieOrder(["home", "travel", "fees", "games"], slots, "classic");
+    const at = (c: string) => ring.indexOf(c);
+
+    // home has color 1 and games color 7, which must not touch: so they sit opposite.
+    expect(Math.abs(at("home") - at("games"))).toBe(2);
   });
 });

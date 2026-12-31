@@ -8,11 +8,12 @@ import { Cell, Pie, PieChart } from "recharts";
 import { FillBar } from "@/components/fill-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
+import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { query, useApi, type CategoryTotal } from "@/lib/api";
-import { OTHER, SERIES, categoryColor, categoryLabel, pieOrder, seriesFor } from "@/lib/categories";
+import { OTHER, categoryLabel, pieOrder } from "@/lib/categories";
 import { addMonths, formatCurrency, formatMonth } from "@/lib/format";
+import { useCategoryColors } from "@/lib/use-category-colors";
 import { cn } from "@/lib/utils";
 
 type View = "pie" | "bars";
@@ -34,6 +35,7 @@ export function CategoryBreakdown({
     `/summary/categories${query({ start, end })}`,
     refreshKey,
   );
+  const { categoryColor } = useCategoryColors();
   const [view, setView] = useState<View>("pie");
   const largest = Math.max(0, data?.[0]?.total_cents ?? 0);
 
@@ -107,10 +109,6 @@ export function CategoryBreakdown({
   );
 }
 
-const pieConfig: ChartConfig = Object.fromEntries(
-  SERIES.map((s) => [s, { label: s === OTHER ? "Other" : categoryLabel(s), color: categoryColor(s) }]),
-);
-
 type Slice = { series: string; cents: number; share: number };
 
 /** How the month's spending splits up: a ring with one slice per category, and beside it
@@ -120,6 +118,7 @@ type Slice = { series: string; cents: number; share: number };
  * transactions ("Other" opens the whole month). */
 function CategoryPie({ totals, start, end }: { totals: CategoryTotal[]; start: string; end: string }) {
   const router = useRouter();
+  const { slots, palette, seriesFor, categoryColor } = useCategoryColors();
   const amounts = new Map<string, number>();
   for (const { category, total_cents } of totals) {
     if (total_cents <= 0) continue;
@@ -135,7 +134,7 @@ function CategoryPie({ totals, start, end }: { totals: CategoryTotal[]; start: s
     return { series, cents, share: cents / total };
   };
   // Drawn in an order that keeps look-alike colors from touching; listed biggest first.
-  const slices = pieOrder([...amounts.keys()]).map(slice);
+  const slices = pieOrder([...amounts.keys()], slots, palette).map(slice);
   const ranked = [...slices].sort((a, b) => b.cents - a.cents);
   const hrefFor = (series: string) =>
     `/transactions${query({ category: series === OTHER ? undefined : series, start, end })}`;
@@ -145,7 +144,7 @@ function CategoryPie({ totals, start, end }: { totals: CategoryTotal[]; start: s
     // Pie on top, list below at full width: the card is a narrow column on the dashboard,
     // too narrow to fit the list beside the pie without cutting it off.
     <div className="flex flex-col items-center gap-5">
-      <ChartContainer config={pieConfig} className="aspect-square h-48 shrink-0">
+      <ChartContainer config={{}} className="aspect-square h-48 shrink-0">
         <PieChart>
           <ChartTooltip
             content={({ active, payload }) =>
@@ -184,7 +183,7 @@ function CategoryPie({ totals, start, end }: { totals: CategoryTotal[]; start: s
                 className="size-2.5 shrink-0 self-center rounded-[3px]"
                 style={{ background: categoryColor(series) }}
               />
-              <span className="min-w-0 flex-1 truncate group-hover:underline">{pieConfig[series].label}</span>
+              <span className="min-w-0 flex-1 truncate group-hover:underline">{categoryLabel(series)}</span>
               <span className="tabular">{formatCurrency(cents)}</span>
               <span className="w-10 text-right text-xs text-muted-foreground tabular">
                 {formatShare(share)}
@@ -204,10 +203,11 @@ function CategoryPie({ totals, start, end }: { totals: CategoryTotal[]; start: s
 }
 
 function SliceTooltip({ slice }: { slice: Slice }) {
+  const { categoryColor } = useCategoryColors();
   return (
     <div className="flex items-center gap-2 rounded-lg border bg-popover px-3 py-2 text-xs shadow-md">
       <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: categoryColor(slice.series) }} />
-      <span className="font-medium">{pieConfig[slice.series].label}</span>
+      <span className="font-medium">{categoryLabel(slice.series)}</span>
       <span className="tabular">{formatCurrency(slice.cents)}</span>
       <span className="text-muted-foreground tabular">{formatShare(slice.share)}</span>
     </div>

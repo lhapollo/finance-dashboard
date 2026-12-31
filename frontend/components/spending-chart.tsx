@@ -4,20 +4,15 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis, type XAxisTickContentProps } from "recharts";
 
+import { ColorSettingsButton } from "@/components/color-settings";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
+import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { query, useApi, type PeriodCategoryTotal } from "@/lib/api";
-import { categoryColor, categoryLabel, OTHER, SERIES, toChartRows, type ChartRow } from "@/lib/categories";
+import { categoryLabel, OTHER, toChartRows, type ChartRow } from "@/lib/categories";
 import { addMonths, formatCompactCurrency, formatCurrency, formatMonth, monthStarts } from "@/lib/format";
-
-const config: ChartConfig = Object.fromEntries(
-  SERIES.map((s) => [
-    s,
-    { label: s === OTHER ? "Other" : categoryLabel(s), color: categoryColor(s) },
-  ]),
-);
+import { useCategoryColors } from "@/lib/use-category-colors";
 
 type View = "month" | "year";
 
@@ -25,6 +20,7 @@ type View = "month" | "year";
 export function SpendingChart({ month, refreshKey = 0 }: { month: string; refreshKey?: number }) {
   const [view, setView] = useState<View>("month");
   const router = useRouter();
+  const { slots, series, categoryColor } = useCategoryColors();
   const { data, error } = useApi<PeriodCategoryTotal[]>(
     `/summary/over-time${query({ group_by: view, month })}`,
     refreshKey,
@@ -34,8 +30,8 @@ export function SpendingChart({ month, refreshKey = 0 }: { month: string; refres
     if (!data) return null;
     const periods =
       view === "month" ? monthStarts(month, 12) : [...new Set(data.map((d) => d.period))].sort();
-    return toChartRows(data, periods);
-  }, [data, view, month]);
+    return toChartRows(data, periods, slots);
+  }, [data, view, month, slots]);
 
   const label = (period: string, short: boolean) =>
     view === "year" ? period.slice(0, 4) : formatMonth(period, short);
@@ -82,8 +78,10 @@ export function SpendingChart({ month, refreshKey = 0 }: { month: string; refres
           <Skeleton className="h-72 w-full" />
         ) : (
           <>
-            <ChartContainer config={config} className="aspect-auto h-72 w-full">
-              <BarChart data={rows} margin={{ left: 0, right: 0, top: 8 }}>
+            <ChartContainer config={{}} className="aspect-auto h-72 w-full">
+              {/* Recharts stacks bars in the order they were first added, so new slots need a new
+                  chart: the key makes React start one. */}
+              <BarChart key={slots.join()} data={rows} margin={{ left: 0, right: 0, top: 8 }}>
                 <CartesianGrid vertical={false} />
                 <XAxis
                   dataKey="period"
@@ -119,17 +117,17 @@ export function SpendingChart({ month, refreshKey = 0 }: { month: string; refres
                     ) : null
                   }
                 />
-                {SERIES.map((s, i) => (
+                {series.map((s, i) => (
                   <Bar
                     key={s}
                     dataKey={s}
                     stackId="spending"
-                    fill={`var(--color-${s})`}
+                    fill={categoryColor(s)}
                     maxBarSize={24}
                     // A 2px gap in the card color between stacked segments.
                     stroke="var(--card)"
                     strokeWidth={2}
-                    radius={i === SERIES.length - 1 ? [4, 4, 0, 0] : 0}
+                    radius={i === series.length - 1 ? [4, 4, 0, 0] : 0}
                     isAnimationActive={false}
                     className="cursor-pointer"
                     onClick={(bar) => openTransactions((bar.payload as ChartRow).period, s)}
@@ -138,6 +136,9 @@ export function SpendingChart({ month, refreshKey = 0 }: { month: string; refres
               </BarChart>
             </ChartContainer>
             <Legend />
+            <div className="mt-2 flex justify-center">
+              <ColorSettingsButton />
+            </div>
           </>
         )}
       </CardContent>
@@ -184,8 +185,9 @@ function PeriodTick({
 }
 
 function SpendingTooltip({ title, row }: { title: string; row: ChartRow }) {
+  const { series, categoryColor } = useCategoryColors();
   // Top of the stack first, so the list reads in the same order as the bar.
-  const items = [...SERIES].reverse().filter((s) => (row[s] as number) > 0);
+  const items = [...series].reverse().filter((s) => (row[s] as number) > 0);
   const total = items.reduce((sum, s) => sum + (row[s] as number), 0);
   return (
     <div className="grid min-w-44 gap-1.5 rounded-lg border bg-popover px-3 py-2 text-xs shadow-md">
@@ -196,7 +198,7 @@ function SpendingTooltip({ title, row }: { title: string; row: ChartRow }) {
       {items.map((s) => (
         <div key={s} className="flex items-center gap-2 text-muted-foreground">
           <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: categoryColor(s) }} />
-          <span className="flex-1">{s === OTHER ? "Other" : categoryLabel(s)}</span>
+          <span className="flex-1">{categoryLabel(s)}</span>
           <span className="tabular text-foreground">{formatCurrency(row[s] as number)}</span>
         </div>
       ))}
@@ -205,12 +207,13 @@ function SpendingTooltip({ title, row }: { title: string; row: ChartRow }) {
 }
 
 function Legend() {
+  const { series, categoryColor } = useCategoryColors();
   return (
     <ul className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      {SERIES.map((s) => (
+      {series.map((s) => (
         <li key={s} className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-[3px]" style={{ background: categoryColor(s) }} />
-          {s === OTHER ? "Other" : categoryLabel(s)}
+          {categoryLabel(s)}
         </li>
       ))}
     </ul>

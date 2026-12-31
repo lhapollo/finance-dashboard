@@ -8,6 +8,7 @@ from app.routers import (
     accounts,
     ask,
     budget,
+    categories,
     imports,
     paychecks,
     plaid,
@@ -34,6 +35,7 @@ app.include_router(summary.router)
 app.include_router(rename_rules.router)
 app.include_router(plaid.router)
 app.include_router(budget.router)
+app.include_router(categories.router)
 app.include_router(paychecks.router)
 app.include_router(ask.router)
 
